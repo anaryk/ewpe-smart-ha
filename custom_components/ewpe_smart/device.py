@@ -14,6 +14,7 @@ from .const import (
     GENERIC_KEY_V2,
     PROTO_V1,
     PROTO_V2,
+    STATUS_RESENDS,
     TEMP_SENSOR_OFFSET,
 )
 from .params_catalog import (
@@ -71,7 +72,7 @@ class EwpeDevice:
         return PROTO_V2 if version == PROTO_V1 else PROTO_V1
 
     async def _send_with_version_fallback(
-        self, payload: dict[str, Any]
+        self, payload: dict[str, Any], resends: int = 0
     ) -> dict[str, Any]:
         """Send an encrypted request, retrying on the other protocol version if needed."""
         try:
@@ -82,6 +83,7 @@ class EwpeDevice:
                 payload,
                 timeout=self.timeout,
                 version=self.version,
+                resends=resends,
             )
         except (EwpeTimeout, EwpeAuthError) as err:
             alternate = self._alternate_version(self.version)
@@ -100,6 +102,7 @@ class EwpeDevice:
                     payload,
                     timeout=self.timeout,
                     version=alternate,
+                    resends=resends,
                 )
             except EwpeError:
                 raise err from None
@@ -235,6 +238,7 @@ class EwpeDevice:
         try:
             reply = await self._send_with_version_fallback(
                 {"t": "status", "mac": self.mac, "cols": cols},
+                resends=STATUS_RESENDS,
             )
         except EwpeTimeout:
             if len(cols) < 2 * MIN_STATUS_BATCH_SIZE:

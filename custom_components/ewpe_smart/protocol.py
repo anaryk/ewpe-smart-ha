@@ -292,6 +292,7 @@ async def send_request(
     payload: dict[str, Any],
     timeout: float = DEFAULT_TIMEOUT,
     version: int = PROTO_V1,
+    resends: int = 0,
 ) -> dict[str, Any]:
     """Send an encrypted request and return the decrypted reply.
 
@@ -311,6 +312,7 @@ async def send_request(
         reply_key=key,
         reply_version=version,
         timeout=timeout,
+        resends=resends,
     )
     return inner
 
@@ -339,8 +341,14 @@ async def _send_raw(
     reply_key: bytes | None,
     reply_version: int | None,
     timeout: float,
+    resends: int = 0,
 ) -> tuple[dict[str, Any], int]:
-    """Open an ephemeral socket, send ``packet`` once, parse the first reply."""
+    """Open an ephemeral socket, send ``packet``, parse the first reply.
+
+    With ``resends`` the same packet is sent again on the same socket when no
+    reply has come after ``timeout / (resends + 1)``; the total wait stays
+    ``timeout``. Only pass it for requests that are safe to repeat.
+    """
     loop = asyncio.get_running_loop()
     try:
         transport, protocol = await loop.create_datagram_endpoint(
@@ -349,13 +357,21 @@ async def _send_raw(
     except OSError as err:
         raise _connection_error(host, port, err) from err
     try:
-        transport.sendto(packet)
-        try:
-            data, _addr = await asyncio.wait_for(protocol.future, timeout=timeout)
-        except TimeoutError as err:
-            raise EwpeTimeout(f"No reply from {host}:{port} in {timeout}s") from err
-        except OSError as err:
-            raise _connection_error(host, port, err) from err
+        wait = timeout / (resends + 1)
+        for _attempt in range(resends + 1):
+            transport.sendto(packet)
+            try:
+                # shield: a slice timing out must not cancel the shared future.
+                data, _addr = await asyncio.wait_for(
+                    asyncio.shield(protocol.future), timeout=wait
+                )
+                break
+            except TimeoutError:
+                continue
+            except OSError as err:
+                raise _connection_error(host, port, err) from err
+        else:
+            raise EwpeTimeout(f"No reply from {host}:{port} in {timeout}s")
     finally:
         transport.close()
     return _parse_reply(data, reply_key, reply_version)

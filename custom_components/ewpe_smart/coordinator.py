@@ -18,6 +18,7 @@ from .const import (
     DEFAULT_PORT,
     DEFAULT_SCAN_TIMEOUT,
     DOMAIN,
+    MAX_FAILED_POLLS,
     PROTO_V1,
 )
 from .device import (
@@ -52,6 +53,7 @@ class EwpeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             config_entry=entry,
         )
         self.device = device
+        self._failed_polls = 0
         device.on_version_changed = self._persist_protocol_version
 
     def _persist_protocol_version(self, version: int) -> None:
@@ -99,6 +101,29 @@ class EwpeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         return False
 
     async def _async_update_data(self) -> dict[str, Any]:
+        """Poll the device, riding out short gaps in its replies.
+
+        Some units go quiet for a poll or two now and then. Keep the last
+        known state until ``MAX_FAILED_POLLS`` polls in a row have failed.
+        """
+        try:
+            data = await self._fetch_status()
+        except UpdateFailed as err:
+            self._failed_polls += 1
+            if self.data is None or self._failed_polls >= MAX_FAILED_POLLS:
+                raise
+            _LOGGER.warning(
+                "Poll %d of %d failed for %s, keeping last state: %s",
+                self._failed_polls,
+                MAX_FAILED_POLLS,
+                self.device.host,
+                err,
+            )
+            return self.data
+        self._failed_polls = 0
+        return data
+
+    async def _fetch_status(self) -> dict[str, Any]:
         try:
             return await self.device.get_status()
         except EwpeAuthError as err:

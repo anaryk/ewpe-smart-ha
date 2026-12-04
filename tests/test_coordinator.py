@@ -15,6 +15,7 @@ from custom_components.ewpe_smart.const import (
     CONF_MAC,
     CONF_NAME,
     DOMAIN,
+    MAX_FAILED_POLLS,
 )
 from custom_components.ewpe_smart.coordinator import EwpeCoordinator
 from custom_components.ewpe_smart.device import EwpeDevice, EwpeError
@@ -112,3 +113,50 @@ async def test_icmp_unreachable_also_triggers_rediscovery(hass: HomeAssistant) -
 
     assert data == {"Pow": 1}
     assert coordinator.config_entry.data[CONF_HOST] == "192.168.1.55"
+
+
+@pytest.mark.asyncio
+async def test_short_gap_keeps_last_state(hass: HomeAssistant) -> None:
+    """Polls that fail fewer than MAX_FAILED_POLLS times in a row keep the data."""
+    coordinator = _coordinator(hass)
+    coordinator.data = {"Pow": 1}
+    fail = AsyncMock(side_effect=UpdateFailed("No reply"))
+
+    with patch.object(coordinator, "_fetch_status", fail):
+        for _ in range(MAX_FAILED_POLLS - 1):
+            assert await coordinator._async_update_data() == {"Pow": 1}
+        with pytest.raises(UpdateFailed):
+            await coordinator._async_update_data()
+
+
+@pytest.mark.asyncio
+async def test_success_resets_failed_poll_count(hass: HomeAssistant) -> None:
+    coordinator = _coordinator(hass)
+    coordinator.data = {"Pow": 1}
+    fetch = AsyncMock(
+        side_effect=[UpdateFailed("x")] * (MAX_FAILED_POLLS - 1)
+        + [{"Pow": 0}]
+        + [UpdateFailed("x")] * (MAX_FAILED_POLLS - 1)
+    )
+
+    with patch.object(coordinator, "_fetch_status", fetch):
+        for _ in range(MAX_FAILED_POLLS - 1):
+            await coordinator._async_update_data()
+        assert await coordinator._async_update_data() == {"Pow": 0}
+        coordinator.data = {"Pow": 0}
+        for _ in range(MAX_FAILED_POLLS - 1):
+            assert await coordinator._async_update_data() == {"Pow": 0}
+
+
+@pytest.mark.asyncio
+async def test_first_poll_failure_is_not_hidden(hass: HomeAssistant) -> None:
+    """Without earlier data there is nothing to keep, so setup still fails."""
+    coordinator = _coordinator(hass)
+
+    with (
+        patch.object(
+            coordinator, "_fetch_status", AsyncMock(side_effect=UpdateFailed("x"))
+        ),
+        pytest.raises(UpdateFailed),
+    ):
+        await coordinator._async_update_data()
