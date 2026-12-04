@@ -55,6 +55,7 @@ class MockEwpeProtocol(asyncio.DatagramProtocol):
         self.max_status_cols = max_status_cols
         self.status_requests: list[list[str]] = []
         self.received_commands: list[dict[str, Any]] = []
+        self.datagrams_received = 0
         self.transport: asyncio.DatagramTransport | None = None
 
     @property
@@ -94,7 +95,10 @@ class MockEwpeProtocol(asyncio.DatagramProtocol):
         self.transport = transport
 
     def datagram_received(self, data: bytes, addr: tuple[str, int]) -> None:
+        self.datagrams_received += 1
         if self.misbehave == "silent":
+            return
+        if self.misbehave == "drop_first" and self.datagrams_received == 1:
             return
         if self.misbehave == "garbage":
             assert self.transport is not None

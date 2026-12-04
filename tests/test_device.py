@@ -385,3 +385,40 @@ async def test_get_status_full_batch_timeout_stops_after_two_levels() -> None:
 
     sizes = [len(call.args[0]["cols"]) for call in send.await_args_list]
     assert sizes == [DISCOVERY_BATCH_SIZE, DISCOVERY_BATCH_SIZE // 2]
+
+
+@pytest.mark.asyncio
+async def test_get_status_resends_lost_request() -> None:
+    """One lost status packet is resent within the timeout instead of failing."""
+    mock, port = await start_mock_device(misbehave="drop_first")
+    device = EwpeDevice(
+        host="127.0.0.1",
+        port=port,
+        mac="AA:BB:CC:DD:EE:FF",
+        key=b"abcdefghijklmnop",
+        timeout=0.6,
+    )
+
+    status = await device.get_status(cols=["Pow", "SetTem"])
+
+    assert status == {"Pow": 1, "SetTem": 22}
+    assert mock.datagrams_received == 2
+
+
+@pytest.mark.asyncio
+async def test_set_state_is_not_resent() -> None:
+    """Commands go out once: the unit beeps on every command it receives."""
+    mock, port = await start_mock_device(misbehave="silent")
+    device = EwpeDevice(
+        host="127.0.0.1",
+        port=port,
+        mac="AA:BB:CC:DD:EE:FF",
+        key=b"abcdefghijklmnop",
+        timeout=0.3,
+    )
+
+    with pytest.raises(EwpeTimeout):
+        await device.set_state({"Pow": 1})
+
+    # One packet per protocol version tried, none resent.
+    assert mock.datagrams_received == 2

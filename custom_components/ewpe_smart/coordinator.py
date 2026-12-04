@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
+import re
 from datetime import timedelta
 from typing import Any
 
@@ -18,6 +20,7 @@ from .const import (
     DEFAULT_PORT,
     DEFAULT_SCAN_TIMEOUT,
     DOMAIN,
+    MAX_FAILED_POLLS,
     PROTO_V1,
 )
 from .device import (
@@ -52,6 +55,7 @@ class EwpeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             config_entry=entry,
         )
         self.device = device
+        self._failed_polls = 0
         device.on_version_changed = self._persist_protocol_version
 
     def _persist_protocol_version(self, version: int) -> None:
@@ -99,6 +103,52 @@ class EwpeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         return False
 
     async def _async_update_data(self) -> dict[str, Any]:
+        """Poll the device, riding out short gaps in its replies.
+
+        Some units go quiet for a poll or two now and then. Keep the last
+        known state until ``MAX_FAILED_POLLS`` polls in a row have failed.
+        """
+        try:
+            data = await self._fetch_status()
+        except UpdateFailed as err:
+            self._failed_polls += 1
+            ping = await self._ping()
+            if self.data is None or self._failed_polls >= MAX_FAILED_POLLS:
+                raise UpdateFailed(f"{err} ({ping})") from err
+            _LOGGER.warning(
+                "Poll %d of %d failed for %s, keeping last state: %s (%s)",
+                self._failed_polls,
+                MAX_FAILED_POLLS,
+                self.device.host,
+                err,
+                ping,
+            )
+            return self.data
+        self._failed_polls = 0
+        return data
+
+    async def _ping(self) -> str:
+        """Ping the unit once, to tell a dropped radio from a silent UDP stack."""
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                "ping",
+                "-c",
+                "1",
+                "-W",
+                "1",
+                self.device.host,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.DEVNULL,
+            )
+            out, _ = await proc.communicate()
+        except OSError:
+            return "ping not available"
+        match = re.search(rb"time[=<]([\d.]+)", out)
+        if proc.returncode == 0 and match:
+            return f"answers ping in {match[1].decode()} ms"
+        return "no ping reply"
+
+    async def _fetch_status(self) -> dict[str, Any]:
         try:
             return await self.device.get_status()
         except EwpeAuthError as err:

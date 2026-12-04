@@ -22,6 +22,11 @@ DEFAULT_TIMEOUT = 5.0
 DEFAULT_BIND_TIMEOUT = 10.0
 DEFAULT_BROADCAST = "255.255.255.255"
 DEFAULT_SCAN_TIMEOUT = 3.0
+# Status polls are read-only, so a lost packet is resent within the timeout.
+# Commands are never resent: the unit beeps on every one it receives.
+STATUS_RESENDS = 2
+# Consecutive failed polls before entities go unavailable.
+MAX_FAILED_POLLS = 3
 
 # Encryption — V1 (AES-ECB, original Gree firmware)
 GENERIC_KEY = b"a3K8Bx%2r8Y7#xDh"
