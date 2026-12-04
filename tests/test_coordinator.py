@@ -24,6 +24,25 @@ from custom_components.ewpe_smart.protocol import EwpeConnectionError, EwpeTimeo
 MAC = "AA:BB:CC:DD:EE:FF"
 
 
+class _FakePing:
+    def __init__(self, out: bytes, returncode: int) -> None:
+        self.out = out
+        self.returncode = returncode
+
+    async def communicate(self) -> tuple[bytes, bytes]:
+        return self.out, b""
+
+
+def _ping_exec(out: bytes, returncode: int) -> AsyncMock:
+    return AsyncMock(return_value=_FakePing(out, returncode))
+
+
+@pytest.fixture(autouse=True)
+def no_real_ping():
+    with patch("asyncio.create_subprocess_exec", _ping_exec(b"", 1)) as exec_mock:
+        yield exec_mock
+
+
 def _coordinator(hass: HomeAssistant) -> EwpeCoordinator:
     entry = MockConfigEntry(
         domain=DOMAIN,
@@ -160,3 +179,32 @@ async def test_first_poll_failure_is_not_hidden(hass: HomeAssistant) -> None:
         pytest.raises(UpdateFailed),
     ):
         await coordinator._async_update_data()
+
+
+@pytest.mark.asyncio
+async def test_failure_reports_ping_reply(hass: HomeAssistant) -> None:
+    """The final failure says whether the unit still answers ping."""
+    coordinator = _coordinator(hass)
+    out = b"64 bytes from 192.168.1.10: seq=0 ttl=255 time=31.430 ms\n"
+
+    with (
+        patch("asyncio.create_subprocess_exec", _ping_exec(out, 0)),
+        patch.object(
+            coordinator,
+            "_fetch_status",
+            AsyncMock(side_effect=UpdateFailed("No reply")),
+        ),
+        pytest.raises(UpdateFailed, match=r"answers ping in 31.430 ms"),
+    ):
+        await coordinator._async_update_data()
+
+
+@pytest.mark.asyncio
+async def test_ping_without_reply_or_binary(hass: HomeAssistant) -> None:
+    coordinator = _coordinator(hass)
+    assert await coordinator._ping() == "no ping reply"
+
+    with patch(
+        "asyncio.create_subprocess_exec", AsyncMock(side_effect=FileNotFoundError)
+    ):
+        assert await coordinator._ping() == "ping not available"
