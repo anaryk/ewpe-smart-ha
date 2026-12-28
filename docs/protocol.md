@@ -140,7 +140,8 @@ Multiple parameters can be set in one packet:
 3. Persist working version in the HA config entry.
 
 During runtime, `_send_with_version_fallback()` retries failed requests on the
-alternate version and updates stored version when successful.
+alternate version and updates stored version when successful. After the first
+successful reply a timeout no longer triggers this, only an auth error does.
 
 ## Temperature encoding
 
