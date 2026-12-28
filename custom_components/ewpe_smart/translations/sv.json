@@ -44,7 +44,7 @@
       "cannot_connect": "Det gick inte att nå enheten på den angivna IP-adressen",
       "device_refused": "Enheten avvisade anslutningen på UDP 7000. Den går att nå, men inget lyssnar på porten, troligen för att lokal styrning är avstängd i dess wifi-modul. Se avsnittet om felsökning i README.",
       "invalid_response": "Enheten svarade med oväntat innehåll",
-      "no_devices": "Inga enheter hittades i nätverket",
+      "no_devices": "Inga enheter svarade på sökningen. Prova subnätets broadcast-adress (till exempel 192.168.1.255), eller börja om och ange IP-adressen manuellt, vilket också ger ett tydligare fel om enheten inte går att nå.",
       "scan_failed": "Nätverkssökningen misslyckades",
       "unknown": "Oväntat fel"
     },

@@ -44,7 +44,7 @@
       "cannot_connect": "Kan het apparaat op het opgegeven IP-adres niet bereiken",
       "device_refused": "Het apparaat weigerde de verbinding op UDP 7000. Het is bereikbaar, maar er luistert niets op die poort, waarschijnlijk omdat lokale bediening in de wifimodule uitgeschakeld is. Zie het onderdeel over probleemoplossing in de README.",
       "invalid_response": "Het apparaat antwoordde met onverwachte gegevens",
-      "no_devices": "Geen apparaten gevonden op het netwerk",
+      "no_devices": "Geen enkel apparaat reageerde op de scan. Probeer het broadcastadres van je subnet (bijvoorbeeld 192.168.1.255), of begin opnieuw en voer het IP-adres handmatig in. Dat geeft ook een duidelijkere foutmelding als het apparaat niet bereikbaar is.",
       "scan_failed": "Netwerkscan mislukt",
       "unknown": "Onverwachte fout"
     },
