@@ -44,7 +44,7 @@
       "cannot_connect": "Could not reach the device on the supplied IP",
       "device_refused": "The device refused the connection on UDP 7000. It is reachable, but nothing is listening on that port, most likely because local control is turned off in its wifi module. See the troubleshooting section in the README.",
       "invalid_response": "The device replied with an unexpected payload",
-      "no_devices": "No devices were found on the network",
+      "no_devices": "No devices answered the scan. Try your subnet's broadcast address (for example 192.168.1.255), or start over and enter the IP address manually, which also gives a more specific error if the device cannot be reached.",
       "scan_failed": "Network scan failed",
       "unknown": "Unexpected error"
     },
