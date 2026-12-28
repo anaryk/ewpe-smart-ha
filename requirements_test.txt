@@ -1,1 +1,4 @@
 pytest-homeassistant-custom-component>=0.13.375
+# pytest-homeassistant-custom-component patches habluetooth.util.recover_adapter,
+# which 10.0 removed. Home Assistant itself still pins 7.x.
+habluetooth<8
