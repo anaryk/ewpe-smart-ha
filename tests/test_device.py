@@ -25,6 +25,7 @@ from custom_components.ewpe_smart.params_catalog import (
     DISCOVERY_BATCH_SIZE,
 )
 from custom_components.ewpe_smart.protocol import (
+    EwpeAuthError,
     EwpeError,
     EwpeProtocolError,
     EwpeRefusedError,
@@ -109,6 +110,76 @@ async def test_get_status_falls_back_to_alternate_protocol_version() -> None:
     assert version_updates == [PROTO_V2]
     assert mock_send.await_args_list[0].kwargs["version"] == PROTO_V1
     assert mock_send.await_args_list[1].kwargs["version"] == PROTO_V2
+
+
+def _bound_v2_device() -> EwpeDevice:
+    return EwpeDevice(
+        host="127.0.0.1",
+        mac="AA:BB:CC:DD:EE:FF",
+        key=b"abcdefghijklmnop",
+        version=PROTO_V2,
+    )
+
+
+_DAT_REPLY = {"t": "dat", "cols": ["Pow"], "dat": [1]}
+
+
+@pytest.mark.asyncio
+async def test_timeout_on_confirmed_version_skips_fallback() -> None:
+    """After a reply on V2, a timeout is raised without trying V1."""
+    device = _bound_v2_device()
+
+    with patch(
+        "custom_components.ewpe_smart.device.send_request",
+        new_callable=AsyncMock,
+    ) as mock_send:
+        mock_send.side_effect = [_DAT_REPLY, EwpeTimeout("lost"), _DAT_REPLY]
+        await device.get_status(cols=["Pow"])
+        with pytest.raises(EwpeTimeout):
+            await device.get_status(cols=["Pow"])
+        assert await device.get_status(cols=["Pow"]) == {"Pow": 1}
+
+    versions = [call.kwargs["version"] for call in mock_send.await_args_list]
+    assert versions == [PROTO_V2, PROTO_V2, PROTO_V2]
+
+
+@pytest.mark.asyncio
+async def test_timeout_after_fallback_stays_on_new_version() -> None:
+    """The version found by the fallback counts as confirmed."""
+    device = _bound_v2_device()
+    device.version = PROTO_V1
+
+    with patch(
+        "custom_components.ewpe_smart.device.send_request",
+        new_callable=AsyncMock,
+    ) as mock_send:
+        mock_send.side_effect = [
+            EwpeTimeout("wrong version"),
+            _DAT_REPLY,
+            EwpeTimeout("lost"),
+        ]
+        await device.get_status(cols=["Pow"])
+        with pytest.raises(EwpeTimeout):
+            await device.get_status(cols=["Pow"])
+
+    versions = [call.kwargs["version"] for call in mock_send.await_args_list]
+    assert versions == [PROTO_V1, PROTO_V2, PROTO_V2]
+
+
+@pytest.mark.asyncio
+async def test_auth_error_on_confirmed_version_still_falls_back() -> None:
+    """A reply that cannot be decrypted may mean the version changed."""
+    device = _bound_v2_device()
+
+    with patch(
+        "custom_components.ewpe_smart.device.send_request",
+        new_callable=AsyncMock,
+    ) as mock_send:
+        mock_send.side_effect = [_DAT_REPLY, EwpeAuthError("bad tag"), _DAT_REPLY]
+        await device.get_status(cols=["Pow"])
+        await device.get_status(cols=["Pow"])
+
+    assert device.version == PROTO_V1
 
 
 @pytest.mark.asyncio

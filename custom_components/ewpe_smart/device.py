@@ -66,6 +66,10 @@ class EwpeDevice:
     on_version_changed: Callable[[int], None] | None = field(
         default=None, repr=False, compare=False
     )
+    # Set once the unit has answered a request encrypted with its own key.
+    _version_confirmed: bool = field(
+        default=False, init=False, repr=False, compare=False
+    )
 
     def _alternate_version(self, version: int) -> int:
         return PROTO_V2 if version == PROTO_V1 else PROTO_V1
@@ -73,9 +77,14 @@ class EwpeDevice:
     async def _send_with_version_fallback(
         self, payload: dict[str, Any]
     ) -> dict[str, Any]:
-        """Send an encrypted request, retrying on the other protocol version if needed."""
+        """Send an encrypted request, retrying on the other protocol version if needed.
+
+        Once the unit has answered on the current version, a timeout means a
+        lost or ignored request, not the wrong version, so it is raised without
+        trying the other one. A reply that cannot be decrypted still is.
+        """
         try:
-            return await send_request(
+            reply = await send_request(
                 self.host,
                 self.port,
                 self.key,
@@ -84,6 +93,8 @@ class EwpeDevice:
                 version=self.version,
             )
         except (EwpeTimeout, EwpeAuthError) as err:
+            if self._version_confirmed and isinstance(err, EwpeTimeout):
+                raise
             alternate = self._alternate_version(self.version)
             _LOGGER.info(
                 "Request %s failed on proto v%d for %s, trying v%d",
@@ -104,7 +115,8 @@ class EwpeDevice:
             except EwpeError:
                 raise err from None
             self._set_version(alternate)
-            return reply
+        self._version_confirmed = True
+        return reply
 
     def _set_version(self, version: int) -> None:
         if self.version == version:

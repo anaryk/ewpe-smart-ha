@@ -111,7 +111,9 @@ sends `Pow`, `Mod` and `SetTem` together.
 
 During normal operation, if a request fails with timeout or auth error on the
 stored protocol version, the device layer retries on the alternate version and
-updates the config entry when successful.
+updates the config entry when successful. Once the unit has answered on a
+version, later timeouts are raised without trying the other one; only an auth
+error still triggers the retry.
 
 ### 7. Re-authentication
 
